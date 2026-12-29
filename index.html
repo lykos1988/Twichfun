@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Live Buddy</title>
+<style>
+:root{color-scheme:light;--bg:#f3efff;--card:#fff;--ink:#1d1233;--dim:#6d6485;--pri:#7b2ff7;--tip:#ffc83d}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#150d26;--card:#231840;--ink:#f4f0ff;--dim:#a99fc4;--pri:#9d62ff}}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif}
+button,input{font:inherit;color:inherit;border:0;border-radius:14px;padding:13px}
+button{background:var(--card);font-weight:600}
+.pri{background:var(--pri);color:#fff}
+#start{height:100%;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:28px}
+h1{font-size:34px;line-height:1.1}
+input{background:var(--card);width:100%}
+#app{height:100%;max-width:520px;margin:auto;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{display:flex;align-items:center;gap:10px;padding:8px 12px}
+header img{width:42px;height:42px;border-radius:50%}
+header div{flex:1;min-width:0}
+header small{display:block;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#player{width:100%;aspect-ratio:16/9;border:0;background:#000;flex:none}
+nav{display:flex;gap:6px;padding:8px}
+nav button{flex:1;padding:10px}
+nav .on{background:var(--pri);color:#fff}
+main{flex:1;overflow-y:auto;padding:0 12px 12px;overflow-wrap:anywhere}
+#chat p{padding:4px 0}
+#chat img{height:24px;vertical-align:middle}
+.ev{background:var(--tip);color:#241600;border-radius:14px;padding:12px;margin:8px 0;font-weight:600}
+.link{display:block;background:var(--card);border-radius:16px;padding:14px;margin-bottom:10px;color:inherit;text-decoration:none}
+.link.don{border:2px solid var(--tip)}
+.link img{max-width:100%;border-radius:10px;display:block;margin-bottom:8px}
+.link small,.note{display:block;color:var(--dim)}
+</style>
+</head>
+<body>
+<form id="start">
+  <h1>Ποιο live θα ακολουθήσουμε;</h1>
+  <input id="name" placeholder="Όνομα καναλιού ή link Twitch" autocapitalize="off" autocorrect="off" required>
+  <button class="pri">Άνοιγμα καναλιού</button>
+  <p class="note" id="err"></p>
+</form>
+
+<div id="app" hidden>
+  <header>
+    <img id="ava" alt="">
+    <div><b id="who"></b><small id="info"></small></div>
+    <button id="back">Αλλαγή</button>
+  </header>
+  <iframe id="player" allowfullscreen allow="autoplay; fullscreen" title="Live"></iframe>
+  <nav>
+    <button data-t="chat" class="on">Chat</button>
+    <button data-t="events">Στηρίξεις</button>
+    <button data-t="links">Donate & links</button>
+  </nav>
+  <main id="main">
+    <div id="chat"></div>
+    <div id="events" hidden></div>
+    <div id="links" hidden></div>
+  </main>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const DON=/streamelements\.com\/.*tip|streamlabs|paypal|ko-?fi|buymeacoffee|patreon|tipeee|donat|throne|revolut|\/tip\b/i;
+let ws,channel,timer,poll;
+
+function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+
+async function getChannel(login){
+  const query=`query($l:String!){user(login:$l){displayName description profileImageURL(width:70)
+    stream{viewersCount title game{displayName}}
+    panels{... on DefaultPanel{title linkURL imageURL description}}}}`;
+  const r=await fetch('https://gql.twitch.tv/gql',{method:'POST',
+    headers:{'Client-Id':'kimne78kx3ncx6brgo4mv6wki5h1ko'},
+    body:JSON.stringify({query,variables:{l:login}})});
+  const j=await r.json();
+  if(!j.data)throw Error('no data');
+  return j.data.user;
+}
+
+function showStatus(u){
+  const s=u.stream;
+  $('info').textContent=s?`🔴 ${s.viewersCount} θεατές, ${s.game?.displayName||''}: ${s.title}`:'Εκτός σύνδεσης';
+}
+
+function showLinks(u){
+  const box=$('links');box.replaceChildren();
+  const seen=new Set(), items=[];
+  const add=(url,title,img)=>{
+    if(!/^https?:\/\//i.test(url)||seen.has(url))return;
+    seen.add(url);items.push({url,title,img,don:DON.test(url+' '+(title||''))});
+  };
+  const find=t=>(t||'').match(/https?:\/\/[^\s)\]]+/g)||[];
+  for(const p of u.panels||[]){
+    if(p.linkURL)add(p.linkURL,p.title,p.imageURL);
+    find(p.description).forEach(x=>add(x,p.title));
+  }
+  find(u.description).forEach(x=>add(x));
+  items.sort((a,b)=>b.don-a.don).forEach(i=>{
+    const a=el('a',null,'link'+(i.don?' don':''));
+    a.href=i.url;a.target='_blank';a.rel='noopener';
+    if(i.img){const m=el('img');m.src=i.img;m.alt='';a.append(m)}
+    a.append(el('b',(i.don?'💛 ':'')+(i.title||new URL(i.url).hostname)),el('small',new URL(i.url).hostname));
+    box.append(a);
+  });
+  if(!items.length)box.append(el('p','Δεν βρέθηκαν links στο προφίλ του καναλιού.','note'));
+}
+
+function push(box,node){
+  const m=$('main'), bottom=m.scrollHeight-m.scrollTop-m.clientHeight<80;
+  box.append(node);
+  while(box.children.length>200)box.firstChild.remove();
+  if(bottom&&!box.hidden)m.scrollTop=m.scrollHeight;
+}
+
+function body(p,text,emotes){
+  const chars=[...text], list=[];
+  (emotes||'').split('/').filter(Boolean).forEach(e=>{
+    const [id,pos]=e.split(':');
+    pos.split(',').forEach(x=>{const [a,b]=x.split('-').map(Number);list.push({id,a,b})});
+  });
+  let i=0;
+  list.sort((x,y)=>x.a-y.a).forEach(e=>{
+    p.append(chars.slice(i,e.a).join(''));
+    const m=el('img');m.src=`https://static-cdn.jtvnw.net/emoticons/v2/${e.id}/default/dark/1.0`;
+    m.alt=chars.slice(e.a,e.b+1).join('');p.append(m);i=e.b+1;
+  });
+  p.append(chars.slice(i).join(''));
+}
+
+const unescapeTag=v=>v.replace(/\\(.)/g,(_,c)=>c==='s'?' ':c===':'?';':c);
+
+function handle(line){
+  if(line.startsWith('PING'))return ws.send('PONG :tmi.twitch.tv');
+  const m=line.match(/^(?:@(\S+) )?(?::(\S+) )?(\w+)(?: #\w+)?(?: :(.*))?$/);
+  if(!m)return;
+  const [,raw='',,cmd,text='']=m;
+  const t=Object.fromEntries(raw.split(';').map(x=>{const i=x.indexOf('=');return [x.slice(0,i),x.slice(i+1)]}));
+  if(cmd==='PRIVMSG'){
+    const p=el('p'), n=el('b',(t['display-name']||'?')+': ');
+    n.style.color=t.color||'var(--pri)';p.append(n);
+    p.dataset.id=t.id;p.dataset.user=t['user-id'];
+    body(p,text.replace(/^\x01ACTION |\x01$/g,''),t.emotes);
+    push($('chat'),p);
+    if(t.bits)push($('events'),el('div',`💎 ${t['display-name']}: ${t.bits} bits`,'ev'));
+  }else if(cmd==='USERNOTICE'){
+    const msg=unescapeTag(t['system-msg']||'')+(text?' – '+text:'');
+    if(msg)push($('events'),el('div','🎉 '+msg,'ev'));
+  }else if(cmd==='CLEARMSG'){
+    document.querySelector(`[data-id="${t['target-msg-id']}"]`)?.remove();
+  }else if(cmd==='CLEARCHAT'){
+    const id=t['target-user-id'];
+    if(id)document.querySelectorAll(`[data-user="${id}"]`).forEach(x=>x.remove());
+    else $('chat').replaceChildren();
+  }
+}
+
+function connect(){
+  ws=new WebSocket('wss://irc-ws.chat.twitch.tv:443');
+  ws.onopen=()=>['CAP REQ :twitch.tv/tags twitch.tv/commands','PASS SCHMOOPIIE',
+    'NICK justinfan'+Math.floor(Math.random()*90000+10000),'JOIN #'+channel].forEach(x=>ws.send(x));
+  ws.onmessage=e=>e.data.split('\r\n').filter(Boolean).forEach(handle);
+  ws.onclose=()=>timer=setTimeout(connect,3000);
+}
+
+function stop(){
+  clearTimeout(timer);clearInterval(poll);
+  if(ws){ws.onclose=ws.onmessage=null;ws.close()}
+  $('player').src='about:blank';
+}
+
+async function open(value){
+  const login=value.trim().replace(/^.*twitch\.tv\//i,'').replace(/^@/,'').split(/[/?#]/)[0].toLowerCase();
+  if(!/^\w{2,25}$/.test(login))return $('err').textContent='Γράψε ένα έγκυρο όνομα καναλιού.';
+  $('err').textContent='Φορτώνει…';
+  let u,failed;
+  try{u=await getChannel(login)}catch{failed=true}
+  if(!failed&&!u)return $('err').textContent='Δεν βρέθηκε αυτό το κανάλι. Έλεγξε το όνομα.';
+  stop();channel=login;
+  try{localStorage.setItem('ch',login)}catch{}
+  $('err').textContent='';$('start').hidden=true;$('app').hidden=false;
+  ['chat','events','links'].forEach(id=>$(id).replaceChildren());
+  $('who').textContent=u?.displayName||login;
+  $('ava').src=u?.profileImageURL||'';$('ava').hidden=!u;
+  if(u){showStatus(u);showLinks(u)}
+  else{$('info').textContent='';$('links').append(el('p','Τα στοιχεία του προφίλ δεν φορτώθηκαν. Πάτα «Αλλαγή» και δοκίμασε ξανά.','note'))}
+  $('events').append(el('p','Εδώ εμφανίζονται subs, gifts, raids και bits από τη στιγμή που μπήκες.','note'));
+  $('player').src=`https://player.twitch.tv/?channel=${login}&parent=${location.hostname}&muted=true`;
+  connect();
+  poll=setInterval(()=>getChannel(login).then(x=>x&&channel===login&&showStatus(x)).catch(()=>{}),60000);
+}
+
+$('start').onsubmit=e=>{e.preventDefault();open($('name').value)};
+$('back').onclick=()=>{stop();$('app').hidden=true;$('start').hidden=false};
+document.querySelector('nav').onclick=e=>{
+  const t=e.target.dataset.t;if(!t)return;
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b===e.target));
+  ['chat','events','links'].forEach(id=>$(id).hidden=id!==t);
+  $('main').scrollTop=t==='links'?0:$('main').scrollHeight;
+};
+try{$('name').value=localStorage.getItem('ch')||''}catch{}
+</script>
+</body>
+</html>
