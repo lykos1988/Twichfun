@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "gr.twichfuns.app",
+        "sha256_cert_fingerprints": ["49:BA:26:86:AA:8B:49:A6:84:E9:7B:BA:99:56:B0:68:2F:11:F3:6D:4B:E8:B2:7A:99:34:FB:09:E0:38:37:D9"]
+      }
+    }]
