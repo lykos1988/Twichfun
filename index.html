@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Twich fun’s</title>
 <link rel="icon" href="icon.svg">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#7b2ff7">
 <link rel="apple-touch-icon" href="icon.png">
 <style>
 :root{color-scheme:light;--bg:#f3efff;--card:#fff;--ink:#1d1233;--dim:#6d6485;--pri:#7b2ff7;--tip:#ffc83d}
@@ -269,6 +271,7 @@ document.querySelector('nav').onclick=e=>{
 };
 try{$('name').value=localStorage.getItem('ch')||''}catch{}
 auth();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
 </body>
 </html>
